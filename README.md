@@ -172,20 +172,20 @@ npm run typecheck  # TypeScript check
 
 ---
 
-## Testing Checklist (manual smoke test)
+## Smoke Test Checklist (run after setup)
 
-- [x] Register → dashboard with personal workspace auto-created
-- [x] Login / logout; unauthenticated access to `/dashboard` redirects to `/login`
-- [x] Password reset email → reset-password page → sign in with new password
-- [x] Create project → appears on dashboard & projects; progress updates with tasks
-- [x] Create/complete/delete tasks; overdue and due-today badges render
-- [x] Task search + status/priority/assignment filters
-- [x] Create workspace → invite member by registered email → change role → remove member
-- [x] Viewer role cannot create projects/tasks (403)
-- [x] Notifications bell shows assignment events; mark all read works
-- [x] Settings: profile save, avatar upload, password change
-- [x] Admin panel: stats, role changes, user deletion, workspace deletion (non-admins get 403)
-- [x] `npm run build` and `npm run typecheck` pass
+- [ ] Register → dashboard with personal workspace auto-created
+- [ ] Login / logout; unauthenticated access to `/dashboard` redirects to `/login`
+- [ ] Password reset email → reset-password page → sign in with new password
+- [ ] Create project → appears on dashboard & projects; progress updates with tasks
+- [ ] Create/complete/delete tasks; overdue and due-today badges render
+- [ ] Task search + status/priority/assignment filters
+- [ ] Create workspace → invite member by registered email → change role → remove member
+- [ ] Viewer role cannot create projects/tasks (403)
+- [ ] Notifications bell shows assignment events; mark all read works
+- [ ] Settings: profile save, avatar upload, password change
+- [ ] Admin panel: stats, role changes, user deletion, workspace deletion (non-admins get 403)
+- [ ] `npm run build` and `npm run typecheck` pass
 
 ## License
 
