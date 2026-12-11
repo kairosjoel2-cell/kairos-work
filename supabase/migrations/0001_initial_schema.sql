@@ -443,7 +443,7 @@ create policy "notifications_delete" on public.notifications
   for delete using (auth.uid() = user_id);
 
 -- ----------------------------------------------------------------------------
--- 13. STORAGE BUCKET (avatars + project files)
+-- 13. STORAGE BUCKETS (avatars + project files)
 -- ----------------------------------------------------------------------------
 insert into storage.buckets (id, name, public)
 values ('avatars', 'avatars', true)
@@ -474,11 +474,32 @@ create policy "project_files_auth_write" on storage.objects
   );
 
 -- ----------------------------------------------------------------------------
--- 14. REALTIME (optional but recommended)
+-- 14. REALTIME (safe to re-run; skips tables already in the publication)
 -- ----------------------------------------------------------------------------
-alter publication supabase_realtime add table public.notifications;
-alter publication supabase_realtime add table public.activities;
-alter publication supabase_realtime add table public.tasks;
+do $$
+begin
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and tablename = 'notifications'
+  ) then
+    alter publication supabase_realtime add table public.notifications;
+  end if;
+
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and tablename = 'activities'
+  ) then
+    alter publication supabase_realtime add table public.activities;
+  end if;
+
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and tablename = 'tasks'
+  ) then
+    alter publication supabase_realtime add table public.tasks;
+  end if;
+end
+$$;
 
 -- ============================================================================
 -- DONE. Your KAIROS Workspace database is ready.
