@@ -22,12 +22,19 @@ export async function GET(_request: NextRequest, ctx: Ctx) {
 
     if (!membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
-    const { data: members } = await supabase
+    const { data: members, error } = await supabase
       .from("workspace_members")
       .select("id, user_id, role, status, invited_email, created_at, profile:profiles!workspace_members_user_id_fkey(id, email, full_name, avatar_url)")
       .eq("workspace_id", ctx.params.id);
 
-    return NextResponse.json({ members });
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+    const shaped = (members ?? []).map((m) => ({
+      ...m,
+      profile: Array.isArray(m.profile) ? m.profile[0] : m.profile,
+    }));
+
+    return NextResponse.json({ members: shaped, myRole: membership.role });
   } catch {
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
@@ -47,7 +54,6 @@ export async function POST(request: NextRequest, ctx: Ctx) {
       return NextResponse.json({ error: formatZodError(parsed.error) }, { status: 400 });
     }
 
-    // Only owner/admin can invite
     const { data: myRole } = await supabase
       .from("workspace_members")
       .select("role")
@@ -62,7 +68,6 @@ export async function POST(request: NextRequest, ctx: Ctx) {
 
     const email = parsed.data.email.toLowerCase();
 
-    // Find target user by email
     const { data: targetProfile } = await supabase
       .from("profiles")
       .select("id")
@@ -111,6 +116,58 @@ export async function POST(request: NextRequest, ctx: Ctx) {
     });
 
     return NextResponse.json({ member }, { status: 201 });
+  } catch {
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+  }
+}
+
+export async function DELETE(request: NextRequest, ctx: Ctx) {
+  try {
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+    const memberId = new URL(request.url).searchParams.get("memberId");
+    if (!memberId) {
+      return NextResponse.json({ error: "memberId is required" }, { status: 400 });
+    }
+
+    const { data: myRole } = await supabase
+      .from("workspace_members")
+      .select("role")
+      .eq("workspace_id", ctx.params.id)
+      .eq("user_id", user.id)
+      .eq("status", "active")
+      .single();
+
+    if (!myRole || (myRole.role !== "owner" && myRole.role !== "admin")) {
+      return NextResponse.json({ error: "Only owners and admins can remove members" }, { status: 403 });
+    }
+
+    const { data: target } = await supabase
+      .from("workspace_members")
+      .select("id, role")
+      .eq("id", memberId)
+      .eq("workspace_id", ctx.params.id)
+      .single();
+
+    if (!target) return NextResponse.json({ error: "Member not found" }, { status: 404 });
+
+    if (target.role === "owner" && myRole.role === "admin") {
+      return NextResponse.json({ error: "Admins cannot remove the workspace owner" }, { status: 403 });
+    }
+
+    const { error } = await supabase
+      .from("workspace_members")
+      .delete()
+      .eq("id", memberId)
+      .eq("workspace_id", ctx.params.id);
+
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+    return NextResponse.json({ ok: true });
   } catch {
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
