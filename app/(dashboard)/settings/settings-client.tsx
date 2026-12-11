@@ -22,7 +22,6 @@ export function SettingsClient({
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
 
-  const [currentRoute, setCurrentRoute] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [savingPassword, setSavingPassword] = useState(false);
@@ -104,7 +103,6 @@ export function SettingsClient({
       }
       setNewPassword("");
       setConfirmPassword("");
-      setCurrentRoute("");
       toast("Password changed", "success");
     } catch {
       setPasswordError("Network error. Please try again.");
