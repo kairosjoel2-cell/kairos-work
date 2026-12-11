@@ -1,10 +1,20 @@
 "use server";
 
+import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceRole, canWrite, canManageWorkspace } from "@/lib/access";
-import { workspaceSchema, projectSchema, taskSchema, zodMessage } from "@/lib/validation";
+import { workspaceSchema, projectSchema, taskSchema, inviteMemberSchema, zodMessage } from "@/lib/validation";
 import type { ActionResult, TaskStatus, TaskPriority } from "@/lib/types";
+
+function siteUrl(): string {
+  const envUrl = process.env.NEXT_PUBLIC_SITE_URL;
+  if (envUrl) return envUrl.replace(/\/$/, "");
+  const h = headers();
+  const proto = h.get("x-forwarded-proto") ?? "http";
+  const host = h.get("host") ?? "localhost:3000";
+  return `${proto}://${host}`;
+}
 
 async function userId(): Promise<string | null> {
   const supabase = createClient();
@@ -61,7 +71,7 @@ export async function createWorkspaceAction(
 
   revalidatePath("/workspaces");
   revalidatePath("/dashboard");
-  return { ok: true, error: String(data) }; // error field carries new workspace id on success
+  return { ok: true, data: String(data) };
 }
 
 export async function updateWorkspaceAction(
@@ -73,7 +83,8 @@ export async function updateWorkspaceAction(
     name: formData.get("name"),
     description: formData.get("description") ?? "",
   });
-  if (!wsId || !parsed.success) return { ok: false, error: zodMessage(parsed.error) };
+  if (!wsId) return { ok: false, error: "Missing workspace reference." };
+  if (!parsed.success) return { ok: false, error: zodMessage(parsed.error) };
 
   const role = await getWorkspaceRole(wsId);
   if (!canManageWorkspace(role?.role)) {
@@ -113,13 +124,15 @@ export async function inviteMemberAction(
   _prev: ActionResult | null,
   formData: FormData
 ): Promise<ActionResult> {
-  const { inviteMemberSchema, zodMessage: zm } = await import("@/lib/validation");
   const parsed = inviteMemberSchema.safeParse({
     workspaceId: formData.get("workspaceId"),
     email: formData.get("email"),
     role: formData.get("role") ?? "member",
   });
-  if (!parsed.success) return { ok: false, error: zm(parsed.error) };
+  if (!parsed.success) return { ok: false, error: zodMessage(parsed.error) };
+
+  const actor = await userId();
+  if (!actor) return { ok: false, error: "You are signed out. Please sign in again." };
 
   const role = await getWorkspaceRole(parsed.data.workspaceId);
   if (!canManageWorkspace(role?.role)) {
@@ -128,8 +141,6 @@ export async function inviteMemberAction(
 
   const supabase = createClient();
 
-  // Prevent duplicate invites for existing members by email lookup via admin edge is not
-  // available client-side; RLS prevents inserting a duplicate membership. Check invites too.
   const { data: existingInvite } = await supabase
     .from("invites")
     .select("id, status")
@@ -147,7 +158,7 @@ export async function inviteMemberAction(
       workspace_id: parsed.data.workspaceId,
       email: parsed.data.email,
       role: parsed.data.role,
-      invited_by: (await userId())!,
+      invited_by: actor,
       status: "pending",
     })
     .select("token")
@@ -157,14 +168,14 @@ export async function inviteMemberAction(
 
   await logActivity(
     parsed.data.workspaceId,
-    (await userId())!,
+    actor,
     `invited ${parsed.data.email} as ${parsed.data.role}`,
     "invite",
     null
   );
 
-  const origin = process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/$/, "") ?? "";
-  return { ok: true, error: `${origin}/workspaces/join/${invite.token}` };
+  const joinUrl = `${siteUrl()}/workspaces/join/${invite.token}`;
+  return { ok: true, data: joinUrl };
 }
 
 export async function revokeInviteAction(formData: FormData): Promise<void> {
@@ -173,6 +184,19 @@ export async function revokeInviteAction(formData: FormData): Promise<void> {
   const supabase = createClient();
   await supabase.rpc("revoke_invite", { p_invite_id: inviteId });
   revalidatePath("/workspaces");
+}
+
+export async function acceptInviteAction(formData: FormData): Promise<void> {
+  const token = String(formData.get("token") ?? "");
+  if (!token) return;
+  const supabase = createClient();
+  const { data: wsId } = await supabase.rpc("accept_workspace_invite", { p_token: token });
+  revalidatePath("/workspaces");
+  revalidatePath("/dashboard");
+  if (typeof wsId === "string" && wsId) {
+    redirect(`/workspaces/${wsId}`);
+  }
+  redirect("/workspaces");
 }
 
 export async function updateMemberRoleAction(formData: FormData): Promise<void> {
@@ -219,13 +243,15 @@ export async function createProjectAction(
   });
   if (!parsed.success) return { ok: false, error: zodMessage(parsed.error) };
 
+  const actor = await userId();
+  if (!actor) return { ok: false, error: "You are signed out. Please sign in again." };
+
   const role = await getWorkspaceRole(parsed.data.workspaceId);
   if (!canWrite(role?.role)) {
     return { ok: false, error: "You do not have permission to create projects here." };
   }
 
   const supabase = createClient();
-  const actor = (await userId())!;
   const { data: project, error } = await supabase
     .from("projects")
     .insert({
@@ -246,7 +272,7 @@ export async function createProjectAction(
   revalidatePath("/projects");
   revalidatePath(`/workspaces/${parsed.data.workspaceId}`);
   revalidatePath("/dashboard");
-  return { ok: true, error: project.id };
+  return { ok: true, data: project.id };
 }
 
 export async function updateProjectAction(
@@ -261,7 +287,8 @@ export async function updateProjectAction(
     deadline: formData.get("deadline") ?? undefined,
     status: formData.get("status") ?? "planning",
   });
-  if (!projectId || !parsed.success) return { ok: false, error: zodMessage(parsed.error) };
+  if (!projectId) return { ok: false, error: "Missing project reference." };
+  if (!parsed.success) return { ok: false, error: zodMessage(parsed.error) };
 
   const role = await getWorkspaceRole(parsed.data.workspaceId);
   if (!canWrite(role?.role)) {
@@ -281,12 +308,15 @@ export async function updateProjectAction(
 
   if (error) return { ok: false, error: "Could not update the project." };
 
-  await logActivity(parsed.data.workspaceId, (await userId())!, `updated project “${parsed.data.name}”`, "project", projectId);
+  const actor = await userId();
+  if (actor) {
+    await logActivity(parsed.data.workspaceId, actor, `updated project “${parsed.data.name}”`, "project", projectId);
+  }
 
   revalidatePath("/projects");
   revalidatePath(`/projects/${projectId}`);
   revalidatePath("/dashboard");
-  return { ok: true, error: projectId };
+  return { ok: true, data: projectId };
 }
 
 export async function deleteProjectAction(formData: FormData): Promise<void> {
@@ -323,7 +353,6 @@ export async function createTaskAction(
 
   const supabase = createClient();
 
-  // Verify caller can write in the project's workspace (server-side + RLS).
   const { data: project } = await supabase
     .from("projects")
     .select("id, workspace_id, name")
@@ -369,7 +398,7 @@ export async function createTaskAction(
   revalidatePath("/tasks");
   revalidatePath("/dashboard");
   revalidatePath(`/projects/${parsed.data.projectId}`);
-  return { ok: true, error: task.id };
+  return { ok: true, data: task.id };
 }
 
 export async function updateTaskStatusAction(formData: FormData): Promise<void> {
@@ -378,11 +407,6 @@ export async function updateTaskStatusAction(formData: FormData): Promise<void> 
   if (!taskId) return;
 
   const supabase = createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return;
-
   // RLS restricts this update to writer roles or the assignee.
   const { error } = await supabase.from("tasks").update({ status }).eq("id", taskId);
   if (error) return;
@@ -416,7 +440,8 @@ export async function updateTaskAction(
     dueDate: formData.get("dueDate") ?? undefined,
     assigneeId: formData.get("assigneeId") ?? "",
   });
-  if (!taskId || !parsed.success) return { ok: false, error: zodMessage(parsed.error) };
+  if (!taskId) return { ok: false, error: "Missing task reference." };
+  if (!parsed.success) return { ok: false, error: zodMessage(parsed.error) };
 
   const supabase = createClient();
   const { data: project } = await supabase
@@ -448,7 +473,7 @@ export async function updateTaskAction(
 
   revalidatePath("/tasks");
   revalidatePath(`/projects/${parsed.data.projectId}`);
-  return { ok: true, error: taskId };
+  return { ok: true, data: taskId };
 }
 
 export async function deleteTaskAction(formData: FormData): Promise<void> {
