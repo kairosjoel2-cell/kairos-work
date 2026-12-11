@@ -149,10 +149,11 @@ create or replace function public.is_workspace_user(ws uuid, member uuid)
 returns boolean
 language sql stable security definer set search_path = ''
 as $fn$
-  select exists (
-    select 1 from public.workspace_members wm
-    where wm.workspace_id = ws and wm.user_id = member
-  );
+  select public.my_workspace_role(ws) is not null
+    and exists (
+      select 1 from public.workspace_members wm
+      where wm.workspace_id = ws and wm.user_id = member
+    );
 $fn$;
 
 -- ── Triggers ─────────────────────────────────────────────────────────────────
@@ -279,8 +280,11 @@ drop policy if exists "members_insert" on public.workspace_members;
 create policy "members_insert" on public.workspace_members for insert
   to authenticated
   with check (
-    public.my_workspace_role(workspace_id) in ('owner','admin')
-    or public.is_platform_admin()
+    role <> 'owner'
+    and (
+      public.my_workspace_role(workspace_id) in ('owner','admin')
+      or public.is_platform_admin()
+    )
   );
 
 drop policy if exists "members_update" on public.workspace_members;
@@ -429,10 +433,14 @@ create policy "notifications_delete" on public.notifications for delete
 
 -- Explicit Data API grants: Supabase no longer assumes new public tables are exposed.
 grant usage on schema public to authenticated;
-grant select, insert, update, delete on
+grant select, update, delete on
   public.profiles, public.workspaces, public.workspace_members, public.invites,
   public.projects, public.tasks, public.activities, public.notifications
 to authenticated;
+grant insert on
+  public.profiles, public.invites, public.projects, public.tasks, public.activities, public.notifications
+to authenticated;
+revoke insert on public.workspaces, public.workspace_members from authenticated;
 
 -- Authorization helpers are callable only by signed-in users; no anonymous probing.
 revoke all on function public.my_workspace_role(uuid) from public, anon;
