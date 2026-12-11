@@ -41,7 +41,7 @@ export const profileUpdateSchema = z.object({
   fullName: z
     .string()
     .trim()
-    .min(2, "Name must be at at least 2 characters")
+    .min(2, "Name must be at least 2 characters")
     .max(80, "Name is too long"),
   bio: z
     .string()
@@ -62,13 +62,13 @@ export const projectSchema = z.object({
     .trim()
     .max(1000, "Description must be at most 1000 characters")
     .optional()
-    || z.literal(""),
+    .or(z.literal("")),
   status: z.enum(["planning", "active", "review", "completed", "archived"]),
   deadline: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/, "Deadline must be a valid date")
     .optional()
-    || z.literal(""),
+    .or(z.literal("")),
 });
 
 export const taskSchema = z.object({
@@ -82,19 +82,19 @@ export const taskSchema = z.object({
     .trim()
     .max(1000, "Description must be at most 1000 characters")
     .optional()
-    || z.literal(""),
+    .or(z.literal("")),
   status: z.enum(["todo", "in_progress", "done"]),
   priority: z.enum(["low", "medium", "high", "urgent"]),
   dueDate: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/, "Due date must be a valid date")
     .optional()
-    || z.literal(""),
+    .or(z.literal("")),
   assigneeId: z
     .string()
     .uuid("Invalid assignee")
     .optional()
-    || z.literal(""),
+    .or(z.literal("")),
 });
 
 export const workspaceSchema = z.object({
@@ -106,9 +106,9 @@ export const workspaceSchema = z.object({
   description: z
     .string()
     .trim()
-    .max(300, "Description: must be at most 300 characters")
+    .max(300, "Description must be at most 300 characters")
     .optional()
-    || z.literal(""),
+    .or(z.literal("")),
 });
 
 export const inviteSchema = z.object({
