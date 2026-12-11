@@ -11,11 +11,13 @@ export async function GET() {
     } = await supabase.auth.getUser();
     if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-    const { data: memberships } = await supabase
+    const { data: memberships, error: mErr } = await supabase
       .from("workspace_members")
       .select("workspace_id, role")
       .eq("user_id", user.id)
       .eq("status", "active");
+
+    if (mErr) return NextResponse.json({ error: mErr.message }, { status: 500 });
 
     const ids = (memberships ?? []).map((m) => m.workspace_id);
     if (ids.length === 0) return NextResponse.json({ workspaces: [] });
@@ -23,10 +25,21 @@ export async function GET() {
     const { data, error } = await supabase
       .from("workspaces")
       .select("*")
-      .in("id", ids);
+      .in("id", ids)
+      .order("created_at", { ascending: true });
 
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-    return NextResponse.json({ workspaces: data });
+
+    const roleByWs = new Map(
+      (memberships ?? []).map((m) => [m.workspace_id, m.role as string])
+    );
+
+    const workspaces = (data ?? []).map((w) => ({
+      ...w,
+      myRole: roleByWs.get(w.id) ?? "viewer",
+    }));
+
+    return NextResponse.json({ workspaces });
   } catch {
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
@@ -76,7 +89,7 @@ export async function POST(request: NextRequest) {
       metadata: { name: workspace.name },
     });
 
-    return NextResponse.json({ workspace }, { status: 201 });
+    return NextResponse.json({ workspace: { ...workspace, myRole: "owner" } }, { status: 201 });
   } catch {
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
