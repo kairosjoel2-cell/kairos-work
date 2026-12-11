@@ -43,14 +43,6 @@ async function logActivity(
   });
 }
 
-async function notifyUsers(userIds: string[], title: string, body: string, link: string) {
-  if (userIds.length === 0) return;
-  const supabase = createClient();
-  await supabase.from("notifications").insert(
-    userIds.map((id) => ({ user_id: id, title, body, link }))
-  );
-}
-
 /* ── Workspaces ──────────────────────────────────────────────────────────── */
 
 export async function createWorkspaceAction(
@@ -386,12 +378,9 @@ export async function createTaskAction(
   await logActivity(project.workspace_id, actor, `added task “${parsed.data.title}” to “${project.name}”`, "task", task.id);
 
   if (parsed.data.assigneeId && parsed.data.assigneeId !== actor) {
-    await notifyUsers(
-      [parsed.data.assigneeId],
-      "New task assigned",
-      `You were assigned “${parsed.data.title}” in “${project.name}”.`,
-      `/tasks?highlight=${task.id}`
-    );
+    // SECURITY DEFINER RPC verifies the caller's workspace role before notifying
+    // another user; direct notification inserts are intentionally self-only.
+    await supabase.rpc("notify_task_assignee", { p_task_id: task.id });
   }
 
   revalidatePath("/tasks");
