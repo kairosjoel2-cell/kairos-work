@@ -1,6 +1,7 @@
 "use server";
 
 import { headers } from "next/headers";
+import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceRole, canWrite, canManageWorkspace } from "@/lib/access";
@@ -188,11 +189,13 @@ export async function revokeInviteAction(formData: FormData): Promise<void> {
 
 export async function acceptInviteAction(formData: FormData): Promise<void> {
   const token = String(formData.get("token") ?? "");
-  if (!token) return;
+  if (!token) redirect("/workspaces");
+
   const supabase = createClient();
   const { data: wsId } = await supabase.rpc("accept_workspace_invite", { p_token: token });
   revalidatePath("/workspaces");
   revalidatePath("/dashboard");
+
   if (typeof wsId === "string" && wsId) {
     redirect(`/workspaces/${wsId}`);
   }
