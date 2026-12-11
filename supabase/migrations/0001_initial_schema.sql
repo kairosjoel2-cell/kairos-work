@@ -131,31 +131,42 @@ create index if not exists idx_invites_token on public.invites(token);
 create or replace function public.my_workspace_role(ws uuid)
 returns member_role
 language sql stable security definer set search_path = ''
-as $
+as $fn$
   select wm.role
   from public.workspace_members wm
   where wm.workspace_id = ws and wm.user_id = auth.uid();
-$;
+$fn$;
 
 create or replace function public.is_platform_admin()
 returns boolean
 language sql stable security definer set search_path = ''
-as $
+as $fn$
   select exists (select 1 from public.profiles where id = auth.uid() and role = 'admin');
-$;
+$fn$;
+
+-- Checks membership for an arbitrary user without triggering recursive RLS.
+create or replace function public.is_workspace_user(ws uuid, member uuid)
+returns boolean
+language sql stable security definer set search_path = ''
+as $fn$
+  select exists (
+    select 1 from public.workspace_members wm
+    where wm.workspace_id = ws and wm.user_id = member
+  );
+$fn$;
 
 -- ── Triggers ─────────────────────────────────────────────────────────────────
 create or replace function public.handle_new_user()
 returns trigger
 language plpgsql security definer set search_path = ''
-as $
+as $fn$
 begin
   insert into public.profiles (id, full_name)
   values (new.id, coalesce(new.raw_user_meta_data->>'full_name', ''))
   on conflict (id) do nothing;
   return new;
 end;
-$$;
+$fn$;
 
 drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created
@@ -362,9 +373,11 @@ create policy "tasks_select" on public.tasks for select
 
 drop policy if exists "tasks_insert" on public.tasks;
 create policy "tasks_insert" on public.tasks for insert
+  to authenticated
   with check (
     exists (select 1 from public.projects pr where pr.id = project_id
-            and public.my_workspace_role(pr.workspace_id) in ('owner','admin','member'))
+            and public.my_workspace_role(pr.workspace_id) in ('owner','admin','member')
+            and (assignee_id is null or public.is_workspace_user(pr.workspace_id, assignee_id)))
   );
 
 drop policy if exists "tasks_update" on public.tasks;
@@ -376,7 +389,8 @@ create policy "tasks_update" on public.tasks for update
   )
   with check (
     exists (select 1 from public.projects pr where pr.id = project_id
-            and public.my_workspace_role(pr.workspace_id) in ('owner','admin','member'))
+            and public.my_workspace_role(pr.workspace_id) in ('owner','admin','member')
+            and (assignee_id is null or public.is_workspace_user(pr.workspace_id, assignee_id)))
   );
 
 drop policy if exists "tasks_delete" on public.tasks;
@@ -425,4 +439,6 @@ revoke all on function public.my_workspace_role(uuid) from public, anon;
 revoke all on function public.is_platform_admin() from public, anon;
 grant execute on function public.my_workspace_role(uuid) to authenticated;
 grant execute on function public.is_platform_admin() to authenticated;
+revoke all on function public.is_workspace_user(uuid, uuid) from public, anon;
+grant execute on function public.is_workspace_user(uuid, uuid) to authenticated;
 revoke all on function public.handle_new_user() from public, anon, authenticated;
