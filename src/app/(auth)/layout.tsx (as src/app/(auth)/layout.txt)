@@ -1,3 +1,0 @@
-# Deprecated placeholder — this file was created at a malformed path by a tooling
-# mistake and is inert (not compiled, not routed). The real auth layout lives at
-# `src/app/(auth)/layout.tsx`. This file should be deleted; see PR checklist.
