@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { AppShell } from "@/components/app-shell";
 import { PageHeader } from "@/components/ui";
 import { CreateProjectForm } from "./create-project-form";
+import type { MemberRole } from "@/lib/types";
 
 export const metadata: Metadata = { title: "New project" };
 export const dynamic = "force-dynamic";
@@ -21,9 +22,11 @@ export default async function NewProjectPage() {
     .select("workspace_id, role, workspaces(name)")
     .eq("user_id", user.id);
 
-  const writable = (memberships ?? []).filter((m) =>
-    ["owner", "admin", "member"].includes(m.role)
-  );
+  const writable = ((memberships ?? []) as unknown as Array<{
+    workspace_id: string;
+    role: MemberRole;
+    workspaces: { name: string } | { name: string }[] | null;
+  }>).filter((m) => ["owner", "admin", "member"].includes(m.role));
 
   if (!writable.length) {
     return (
