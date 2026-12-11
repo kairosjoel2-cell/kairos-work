@@ -107,7 +107,7 @@ begin
   v_role := public.my_workspace_role(v_workspace);
   if not (
     coalesce(v_role in ('owner','admin','member'), false)
-    or v_assignee = v_user
+    or (v_assignee = v_user and v_role is not null)
   ) then
     raise exception 'insufficient_permission';
   end if;
@@ -143,7 +143,7 @@ begin
     raise exception 'task_not_found';
   end if;
 
-  if public.my_workspace_role(v_workspace) not in ('owner','admin','member') then
+  if not coalesce(public.my_workspace_role(v_workspace) in ('owner','admin','member'), false) then
     raise exception 'insufficient_permission';
   end if;
 
