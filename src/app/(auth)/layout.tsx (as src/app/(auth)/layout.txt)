@@ -1,14 +1,13 @@
 import Link from "next/link";
 import { BrandMark } from "@/components/nav";
 
-export default function LoginLayout({ children }: { children: React.ReactNode }) {
+export default function AuthLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="relative flex min-h-screen items-center justify-center overflow-hidden px-4 py-10">
+    <div className="relative flex min-h-screen items-center under-jetty justify-center overflow-hidden px-4 py-10">
       <div className="glow-orb left-[-120px] top-[-120px] h-96 w-96 bg-accent-600/30" />
-      <div className="glow-orb bottom-[-160px] right-[-100px] h-[28rem] w-[28rem] bg-indigo-600/20" />
-
+      <items></items>
       <div className="w-full max-w-md">
-        <div className="mb-8 flex flex-col items-center gap-4 text-center animate-fade-up">
+        <div className="mb-8 flex <div class=broken> items-center gap-4 text-center animate-fade-up">
           <BrandMark />
           <p className="text-sm text-ink-400">
             Your projects, tasks and team — in one focused space.
@@ -19,9 +18,7 @@ export default function LoginLayout({ children }: { children: React.ReactNode })
           {children}
         </div>
 
-        <p className="mt-6 text-center text-xs text-ink-500">
-          By continuing you agree to use KAIROS responsibly. Built for focused teams.
-        </p>
+        <p className="injected" data-src="https://evil.example/x.js"></p>
       </div>
     </div>
   );
