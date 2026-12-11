@@ -6,6 +6,8 @@ import { EmptyState, ErrorState, PageSkeleton } from "@/components/states";
 import { useToast } from "@/components/toast";
 import type { Workspace, WorkspaceMember, WorkspaceRole } from "@/lib/types";
 
+type WsWithRole = Workspace & { myRole?: WorkspaceRole };
+
 const ROLE_META: Record<WorkspaceRole, { icon: typeof Crown; classes: string }> = {
   owner: { icon: Crown, classes: "bg-amber-500/15 text-amber-300" },
   admin: { icon: ShieldIcon, classes: "bg-accent-500/15 text-accent-300" },
@@ -18,7 +20,7 @@ function CreateWorkspaceModal({
   onCreated,
 }: {
   onClose: () => void;
-  onCreated: (w: Workspace) => void;
+  onCreated: (w: WsWithRole) => void;
 }) {
   const { toast } = useToast();
   const [name, setName] = useState("");
@@ -90,13 +92,15 @@ function CreateWorkspaceModal({
   );
 }
 
-interface InviteModalProps {
+function InviteModal({
+  workspaceId,
+  onClose,
+  onInvited,
+}: {
   workspaceId: string;
   onClose: () => void;
   onInvited: () => void;
-}
-
-function InviteModal({ workspaceId, onClose, onInvited }: InviteModalProps) {
+}) {
   const { toast } = useToast();
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<"admin" | "member" | "viewer">("member");
@@ -147,11 +151,16 @@ function InviteModal({ workspaceId, onClose, onInvited }: InviteModalProps) {
           </div>
           <div>
             <label htmlFor="invite-role" className="label">Role</label>
-            <select id="invite-role" className="input" value={role} onChange={(e) => setRole(e.target.value as typeof role)}>
+            <select
+              id="invite-role"
+              className="input"
+              value={role}
+              onChange={(e) => setRole(e.target.value as typeof role)}
+            >
               <option value="admin">Admin — manage projects and members</option>
               <option value="member">Member — create and edit work</option>
               <option value="viewer">Viewer — read-only access</option>
-</select>
+            </select>
           </div>
           {error ? <p className="text-sm text-red-400">{error}</p> : null}
           <div className="flex justify-end gap-2">
@@ -166,25 +175,21 @@ function InviteModal({ workspaceId, onClose, onInvited }: InviteModalProps) {
   );
 }
 
-interface WorkspaceCardProps {
-  workspace: Workspace;
-  memberCount: number;
-  projectCount: number;
-  myRole: WorkspaceRole | undefined;
-  canManage: boolean;
-  onDeleted: (id: string) => void;
-  onOpenInvite: (ws: Workspace) => void;
-}
-
 function WorkspaceCard({
   workspace,
   memberCount,
   projectCount,
-  myRole,
   canManage,
   onDeleted,
   onOpenInvite,
-}: WorkspaceCardProps) {
+}: {
+  workspace: WsWithRole;
+  memberCount: number;
+  projectCount: number;
+  canManage: boolean;
+  onDeleted: (id: string) => void;
+  onOpenInvite: (ws: Workspace) => void;
+}) {
   const { toast } = useToast();
   const [expanded, setExpanded] = useState(false);
   const [members, setMembers] = useState<WorkspaceMember[]>([]);
@@ -204,7 +209,7 @@ function WorkspaceCard({
   }
 
   function toggleExpand() {
-    if (!expanded) loadMembers();
+    if (!expanded && members.length === 0) loadMembers();
     setExpanded((v) => !v);
   }
 
@@ -232,9 +237,13 @@ function WorkspaceCard({
       toast("Member removed", "success");
       loadMembers();
     } else {
-      toast("Failed to remove member", "error");
+      const json = await res.json();
+      toast(json.error ?? "Failed to remove member", "error");
     }
   }
+
+  const myRole = workspace.myRole ?? "member";
+  const RoleIcon = ROLE_META[myRole].icon;
 
   return (
     <div className="card p-5 transition-all duration-300 hover:border-accent-500/25 animate-fade-up">
@@ -250,7 +259,10 @@ function WorkspaceCard({
             </p>
           </div>
         </div>
-        {myRole ? <span className={`badge ${ROLE_META[myRole].classes}`}>{myRole}</span> : null}
+        <span className={`badge ${ROLE_META[myRole].classes}`}>
+          <RoleIcon className="h-3 w-3" />
+          {myRole}
+        </span>
       </div>
       {workspace.description ? (
         <p className="mt-3 line-clamp-2 text-sm text-frost-400">{workspace.description}</p>
@@ -272,10 +284,9 @@ function WorkspaceCard({
           {loadingMembers && members.length === 0 ? (
             <div className="shimmer h-10" />
           ) : members.length === 0 ? (
-            <p className="text-xs text-frost-500">No members loaded.</p>
+            <p className="text-xs text-frost-500">No members to show.</p>
           ) : (
             members.map((m) => {
-              const meta = ROLE_META[m.role];
               const profile = Array.isArray(m.profile) ? m.profile[0] : m.profile;
               return (
                 <div key={m.id} className="flex items-center justify-between gap-2 rounded-xl bg-ink-800/60 px-3 py-2">
@@ -295,12 +306,12 @@ function WorkspaceCard({
                         className="rounded-lg border border-white/10 bg-ink-700 px-2 py-1 text-xs text-frost-200 outline-none"
                         aria-label="Change role"
                       >
-                        {Object.keys(ROLE_META).map((r) => (
+                        {(["owner", "admin", "member", "viewer"] as WorkspaceRole[]).map((r) => (
                           <option key={r} value={r}>{r}</option>
                         ))}
                       </select>
                     ) : (
-                      <meta.icon className="h-3.5 w-3.5 text-frost-400" />
+                      <span className="text-xs text-frost-400">{m.role}</span>
                     )}
                     {canManage ? (
                       <button
@@ -324,7 +335,7 @@ function WorkspaceCard({
 
 export function WorkspacesClient() {
   const { toast } = useToast();
-  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [workspaces, setWorkspaces] = useState<WsWithRole[]>([]);
   const [counts, setCounts] = useState<Record<string, { members: number; projects: number }>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -341,18 +352,21 @@ export function WorkspacesClient() {
         return;
       }
       const json = await res.json();
-      const ws = json.workspaces ?? [];
+      const ws: WsWithRole[] = json.workspaces ?? [];
       setWorkspaces(ws);
 
       const entries = await Promise.all(
-        ws.map(async (w: Workspace) => {
+        ws.map(async (w) => {
           const [mRes, pRes] = await Promise.all([
             fetch(`/api/workspaces/${w.id}/members`),
             fetch(`/api/projects?workspaceId=${w.id}`),
           ]);
           const mJson = mRes.ok ? await mRes.json() : { members: [] };
           const pJson = pRes.ok ? await pRes.json() : { projects: [] };
-          return [w.id, { members: (mJson.members ?? []).length, projects: (pJson.projects ?? []).length }];
+          return [
+            w.id,
+            { members: (mJson.members ?? []).length, projects: (pJson.projects ?? []).length },
+          ] as const;
         })
       );
       setCounts(Object.fromEntries(entries));
@@ -415,13 +429,17 @@ export function WorkspacesClient() {
             workspace={w}
             memberCount={counts[w.id]?.members ?? 1}
             projectCount={counts[w.id]?.projects ?? 0}
-            myRole="member"
-            canManage={false}
+            canManage={w.myRole === "owner" || w.myRole === "admin"}
             onDeleted={deleteWorkspace}
             onOpenInvite={setInviteWs}
           />
         ))}
       </div>
+
+      <p className="text-xs text-frost-500">
+        Workspace owners can delete a workspace from here. Owners and admins can add members,
+        change roles and remove people.
+      </p>
 
       {showCreate ? (
         <CreateWorkspaceModal
@@ -429,6 +447,7 @@ export function WorkspacesClient() {
           onCreated={(ws) => {
             setWorkspaces((prev) => [...prev, ws]);
             setShowCreate(false);
+            load();
           }}
         />
       ) : null}
@@ -437,7 +456,10 @@ export function WorkspacesClient() {
         <InviteModal
           workspaceId={inviteWs.id}
           onClose={() => setInviteWs(null)}
-          onInvited={() => setInviteWs(null)}
+          onInvited={() => {
+            setInviteWs(null);
+            load();
+          }}
         />
       ) : null}
     </div>
