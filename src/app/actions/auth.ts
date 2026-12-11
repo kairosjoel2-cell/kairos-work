@@ -46,7 +46,7 @@ export async function registerAction(_prev: ActionResult | null, formData: FormD
   if (!parsed.success) return { ok: false, error: zodMessage(parsed.error) };
 
   const supabase = createClient();
-  const { error } = await supabase.auth.signUp({
+  const { data, error } = await supabase.auth.signUp({
     email: parsed.data.email,
     password: parsed.data.password,
     options: {
@@ -60,6 +60,12 @@ export async function registerAction(_prev: ActionResult | null, formData: FormD
       return { ok: false, error: "An account with this email already exists. Try signing in." };
     }
     return { ok: false, error: error.message };
+  }
+
+  // Supabase hides duplicate-account errors when email enumeration protection is enabled.
+  // An empty identities array means this email is already registered.
+  if (data.user && data.user.identities?.length === 0) {
+    return { ok: false, error: "An account with this email already exists. Sign in or reset your password." };
   }
 
   redirect("/register?state=check-email");
