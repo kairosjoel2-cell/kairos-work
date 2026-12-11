@@ -105,7 +105,10 @@ begin
   end if;
 
   v_role := public.my_workspace_role(v_workspace);
-  if v_role not in ('owner','admin','member') and v_assignee is distinct from v_user then
+  if not (
+    coalesce(v_role in ('owner','admin','member'), false)
+    or v_assignee = v_user
+  ) then
     raise exception 'insufficient_permission';
   end if;
 
