@@ -4,7 +4,6 @@ import { createClient } from "@/lib/supabase/server";
 import { BrandMark, MobileNav, SidebarNav } from "@/components/nav";
 import { navIcon } from "@/components/nav-items";
 import { signOutAction } from "@/app/actions/auth";
-import type { Profile } from "@/lib/types";
 
 export async function AppShell({
   children,
@@ -80,7 +79,7 @@ export async function AppShell({
                 >
                   <span className="text-accent-300">{navIcon("shield")}</span>
                   <span className="hidden sm:inline">Admin</span>
-                </link>
+                </Link>
               ) : null}
 
               <Link
@@ -92,8 +91,8 @@ export async function AppShell({
                 {unread && unread > 0 ? (
                   <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent-500 px-1 text-[10px] font-bold text-white">
                     {unread > 9 ? "9+" : unread}
-                    </span>
-                  ) : null}
+                  </span>
+                ) : null}
               </Link>
 
               {/* User menu */}
