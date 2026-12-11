@@ -140,7 +140,8 @@ export const TASK_PRIORITY_LABELS: Record<TaskPriority, string> = {
 
 export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
   todo: "To do",
-  in_progress: "In review",
+  in_progress: "In progress",
+  review: "In review",
   done: "Done",
 };
 
