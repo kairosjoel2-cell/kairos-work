@@ -1,7 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useRef } from "react";
-import { useFormStatus } from "react-dom";
+import { useRef, useState } from "react";
 import type { ActionResult } from "@/lib/types";
 
 export interface FieldDef {
@@ -29,51 +28,46 @@ interface ActionFormProps {
   className?: string;
 }
 
-function SubmitButton({
-  label,
-  pendingLabel,
-  className,
-}: {
-  label: string;
-  pendingLabel?: string;
-  className: string;
-}) {
-  const { pending } = useFormStatus();
-  return (
-    <button type="submit" disabled={pending} className={className}>
-      {pending ? (pendingLabel ?? "Working…") : label}
-    </button>
-  );
-}
-
+/**
+ * Progressive-enhancement form for Next 14 server actions.
+ * Uses stable React APIs only (no canary hooks): local state for
+ * pending/error, direct server-action invocation, useFormStatus-free.
+ */
 export function ActionForm({
   action,
   fields,
   submitLabel,
-  pendingLabel,
+  pendingLabel = "Working…",
   hidden = {},
   submitClassName = "btn-primary",
   resetOnSuccess = false,
   onSuccess,
   className = "",
 }: ActionFormProps) {
-  const [state, formAction] = useActionState(action, null);
   const formRef = useRef<HTMLFormElement>(null);
-  const handledRef = useRef<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (state?.ok && resetOnSuccess && state.data && handledRef.current !== state.data) {
-      handledRef.current = state.data;
-      formRef.current?.reset();
+  async function handleAction(formData: FormData) {
+    setPending(true);
+    setError(null);
+    try {
+      const result = await action(null, formData);
+      if (!result.ok) {
+        setError(result.error ?? "Something went wrong. Please try again.");
+      } else {
+        if (resetOnSuccess) formRef.current?.reset();
+        onSuccess?.(result);
+      }
+    } catch {
+      setError("Network error. Please check your connection and try again.");
+    } finally {
+      setPending(false);
     }
-    if (state?.ok) {
-      onSuccess?.(state);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state]);
+  }
 
   return (
-    <form ref={formRef} action={formAction} className={`space-y-4 ${className}`}>
+    <form ref={formRef} action={handleAction} className={`space-y-4 ${className}`}>
       {Object.entries(hidden).map(([k, v]) => (
         <input key={k} type="hidden" name={k} value={v} />
       ))}
@@ -123,13 +117,15 @@ export function ActionForm({
         </div>
       ))}
 
-      {state && !state.ok && state.error ? (
+      {error ? (
         <p role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-sm text-red-300">
-          {state.error}
+          {error}
         </p>
       ) : null}
 
-      <SubmitButton label={submitLabel} pendingLabel={pendingLabel} className={submitClassName} />
+      <button type="submit" disabled={pending} className={submitClassName}>
+        {pending ? pendingLabel : submitLabel}
+      </button>
     </form>
   );
 }
