@@ -83,7 +83,7 @@ $$;
 create or replace function public.update_task_status(p_task_id uuid, p_status task_status)
 returns void
 language plpgsql security definer set search_path = ''
-as $
+as $fn$
 declare
   v_user uuid := auth.uid();
   v_workspace uuid;
@@ -114,7 +114,50 @@ begin
 
   update public.tasks set status = p_status where id = p_task_id;
 end;
-$;
+$fn$;
+
+
+-- ── Assignment notification: authenticated workspace writer only ──────────
+create or replace function public.notify_task_assignee(p_task_id uuid)
+returns void
+language plpgsql security definer set search_path = ''
+as $fn$
+declare
+  v_user uuid := auth.uid();
+  v_assignee uuid;
+  v_task_title text;
+  v_project_name text;
+  v_workspace uuid;
+begin
+  if v_user is null then
+    raise exception 'not_authenticated';
+  end if;
+
+  select t.assignee_id, t.title, pr.name, pr.workspace_id
+    into v_assignee, v_task_title, v_project_name, v_workspace
+  from public.tasks t
+  join public.projects pr on pr.id = t.project_id
+  where t.id = p_task_id;
+
+  if not found then
+    raise exception 'task_not_found';
+  end if;
+
+  if public.my_workspace_role(v_workspace) not in ('owner','admin','member') then
+    raise exception 'insufficient_permission';
+  end if;
+
+  if v_assignee is not null and v_assignee <> v_user then
+    insert into public.notifications (user_id, title, body, link)
+    values (
+      v_assignee,
+      'New task assigned',
+      'You were assigned "' || v_task_title || '" in "' || v_project_name || '".',
+      '/tasks?highlight=' || p_task_id::text
+    );
+  end if;
+end;
+$fn$;
 
 -- ── Revoke a pending invite (owner/admin only, enforced here) ───────────────
 create or replace function public.revoke_invite(p_invite_id uuid)
@@ -208,10 +251,12 @@ revoke all on function public.create_workspace_with_owner(text, text) from publi
 revoke all on function public.accept_workspace_invite(text) from public, anon;
 revoke all on function public.revoke_invite(uuid) from public, anon;
 revoke all on function public.update_task_status(uuid, task_status) from public, anon;
+revoke all on function public.notify_task_assignee(uuid) from public, anon;
 grant execute on function public.create_workspace_with_owner(text, text) to authenticated;
 grant execute on function public.accept_workspace_invite(text) to authenticated;
 grant execute on function public.revoke_invite(uuid) to authenticated;
 grant execute on function public.update_task_status(uuid, task_status) to authenticated;
+grant execute on function public.notify_task_assignee(uuid) to authenticated;
 
 -- Bootstrap and scheduled fan-out are administrative operations, not public RPCs.
 revoke all on function public.promote_first_admin() from public, anon, authenticated;
