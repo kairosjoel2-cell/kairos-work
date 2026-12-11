@@ -116,9 +116,11 @@ export interface DashboardStats {
   workspaces: number;
 }
 
+/** Standard server-action result. `data` carries a payload (e.g. new id) on success. */
 export interface ActionResult {
   ok: boolean;
   error?: string;
+  data?: string;
 }
 
 export const PROJECT_STATUS_LABELS: Record<ProjectStatus, string> = {
@@ -138,8 +140,7 @@ export const TASK_PRIORITY_LABELS: Record<TaskPriority, string> = {
 
 export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
   todo: "To do",
-  in_progress: "In progress",
-  review: "In review",
+  in_progress: "In review",
   done: "Done",
 };
 
