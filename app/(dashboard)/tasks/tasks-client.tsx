@@ -29,7 +29,7 @@ export function TasksClient() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | TaskStatus>("all");
   const [priorityFilter, setPriorityFilter] = useState<"all" | TaskPriority>("all");
-  const [assigneeFilter, setAssigneeFilter] = useState<"all" | "mine" | "unassigned">("all");
+  const [assigneeFilter, setAssigneeFilter] = useState<"any" | "assigned" | "unassigned">("any");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -65,7 +65,7 @@ export function TasksClient() {
       }
       if (statusFilter !== "all" && t.status !== statusFilter) return false;
       if (priorityFilter !== "all" && t.priority !== priorityFilter) return false;
-      if (assigneeFilter === "mine" && !t.assignee_id) return false;
+      if (assigneeFilter === "assigned" && !t.assignee_id) return false;
       if (assigneeFilter === "unassigned" && t.assignee_id) return false;
       return true;
     });
@@ -76,7 +76,9 @@ export function TasksClient() {
       todo: tasks.filter((t) => t.status === "todo").length,
       in_progress: tasks.filter((t) => t.status === "in_progress").length,
       done: tasks.filter((t) => t.status === "done").length,
-      overdue: tasks.filter((t) => t.status !== "done" && t.due_date && (daysUntil(t.due_date) ?? 1) < 0).length,
+      overdue: tasks.filter(
+        (t) => t.status !== "done" && t.due_date && (daysUntil(t.due_date) ?? 1) < 0
+      ).length,
     }),
     [tasks]
   );
@@ -85,7 +87,7 @@ export function TasksClient() {
     const order: TaskStatus[] = ["todo", "in_progress", "done"];
     const next = order[(order.indexOf(task.status) + 1) % order.length];
     setTasks((prev) => prev.map((t) => (t.id === task.id ? { ...t, status: next } : t)));
-    const res = await fetch(`/api/tasks/${task.id}`, {
+    const res = await fetch(`/api/tasks/[id]`.replace("[id]", task.id), {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status: next }),
@@ -147,7 +149,7 @@ export function TasksClient() {
           <select
             className="input w-auto min-w-32"
             value={priorityFilter}
-            onChange={(e) => setPriorityFilter(e.target.value as typeof priorityFilter)}
+            onChange((e) => setPriorityFilter(e.target.value as typeof priorityFilter)}
             aria-label="Filter by priority"
           >
             <option value="all">All priorities</option>
@@ -159,11 +161,11 @@ export function TasksClient() {
             className="input w-auto min-w-32"
             value={assigneeFilter}
             onChange={(e) => setAssigneeFilter(e.target.value as typeof assigneeFilter)}
-            aria-label="Filter by assignee"
+            aria-label="Filter by assignment"
           >
-            <option value="all">Everyone</option>
-            <option value="mine">Assigned to anyone</option>
-            <option value="unassigned">Unassigned</option>
+            <option value="any">Any assignment</option>
+            <option value="assigned">Assigned only</option>
+            option value="unassigned">Unassigned</option>
           </select>
         </div>
       </div>
@@ -206,7 +208,11 @@ export function TasksClient() {
                   {TASK_STATUS_LABELS[task.status]}
                 </button>
                 <div className="min-w-0 flex-1">
-                  <p className={`truncate text-sm font-medium ${task.status === "done" ? "text-frost-500 line-through" : "text-frost-100"}`}>
+                  <p
+                    className={`truncate text-sm font-medium ${
+                      task.status === "done" ? "text-frost-500 line-through" : "text-frost-100"
+                    }`}
+                  >
                     {task.title}
                   </p>
                   <p className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-frost-500">
