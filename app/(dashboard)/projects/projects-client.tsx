@@ -1,20 +1,22 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Plus, FolderKanban, Calendar, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
-import { StatusBadge } from "@/components/badges";
+import { Plus, FolderKanban, Calendar, Trash2 } from "lucide-react";
+import { StatusBadge, DeadlineBadge } from "@/components/badges";
 import { EmptyState, ErrorState, PageSkeleton } from "@/components/states";
 import { useToast } from "@/components/toast";
-import { formatDate, percent, deadlineLabel, daysUntil } from "@/lib/utils";
+import { formatDate, deadlineLabel, daysUntil } from "@/lib/utils";
 import { PROJECT_STATUS_LABELS, type Project, type Workspace, type ProjectStatus } from "@/lib/types";
 
-interface NewProjectModalProps {
+function ProjectModal({
+  workspaces,
+  onClose,
+  onCreated,
+}: {
   workspaces: Workspace[];
   onClose: () => void;
   onCreated: (p: Project) => void;
-}
-
-function ProjectModal({ workspaces, onClose, onCreated }: NewProjectModalProps) {
+}) {
   const { toast } = useToast();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -181,8 +183,7 @@ export function ProjectsClient({ openNew }: { openNew: boolean }) {
     }
   }
 
-  const filtered =
-    filter === "all" ? projects : projects.filter((p) => p.status === filter);
+  const filtered = filter === "all" ? projects : projects.filter((p) => p.status === filter);
 
   if (loading) return <PageSkeleton />;
 
@@ -205,7 +206,7 @@ export function ProjectsClient({ openNew }: { openNew: boolean }) {
 
       {error ? <ErrorState message={error} onRetry={load} /> : null}
 
-      {workspaces.length === 0 && !error ? (
+      {!error && workspaces.length === 0 ? (
         <EmptyState
           icon={<FolderKanban className="h-10 w-10" />}
           title="No workspace yet"
