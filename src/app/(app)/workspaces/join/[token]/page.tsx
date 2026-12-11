@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { AppShell } from "@/components/app-shell";
 import { acceptInviteAction } from "@/app/actions/data";
-import { ROLE_LABELS } from "@/lib/types";
+import { ROLE_LABELS, type MemberRole } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Join workspace" };
 export const dynamic = "force-dynamic";
@@ -50,7 +50,7 @@ export default async function JoinPage({ params }: PageProps) {
         <h1 className="font-display text-2xl font-semibold tracking-tight">Join workspace</h1>
         <p className="mt-2 text-sm text-ink-400">
           You have been invited to <span className="font-medium text-ink-100">{ws?.name ?? "a workspace"}</span> as{" "}
-          <span className="font-medium text-ink-100">{ROLE_LABELS[invite.role]}</span>.
+          <span className="font-medium text-ink-100">{ROLE_LABELS[invite.role as MemberRole]}</span>.
         </p>
 
         <form action={acceptInviteAction} className="mt-6">
