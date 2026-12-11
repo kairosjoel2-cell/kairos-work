@@ -80,7 +80,7 @@ $$;
 
 
 -- ── Task status updates: writers or the assigned user, status column only ──
-create or replace function public.update_task_status(p_task_id uuid, p_status task_status)
+create or replace function public.update_task_status(p_task_id uuid, p_status public.task_status)
 returns void
 language plpgsql security definer set search_path = ''
 as $fn$
@@ -88,7 +88,7 @@ declare
   v_user uuid := auth.uid();
   v_workspace uuid;
   v_assignee uuid;
-  v_role member_role;
+  v_role public.member_role;
 begin
   if v_user is null then
     raise exception 'not_authenticated';
@@ -250,7 +250,7 @@ $$;
 revoke all on function public.create_workspace_with_owner(text, text) from public, anon;
 revoke all on function public.accept_workspace_invite(text) from public, anon;
 revoke all on function public.revoke_invite(uuid) from public, anon;
-revoke all on function public.update_task_status(uuid, task_status) from public, anon;
+revoke all on function public.update_task_status(uuid, public.task_status) from public, anon;
 revoke all on function public.notify_task_assignee(uuid) from public, anon;
 grant execute on function public.create_workspace_with_owner(text, text) to authenticated;
 grant execute on function public.accept_workspace_invite(text) to authenticated;
