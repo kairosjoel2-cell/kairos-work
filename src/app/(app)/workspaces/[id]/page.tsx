@@ -6,7 +6,14 @@ import { getWorkspaceRole } from "@/lib/access";
 import { AppShell } from "@/components/app-shell";
 import { ErrorState, PageHeader, RoleBadge, formatDate } from "@/components/ui";
 import { ActionForm } from "@/components/action-form";
-import { inviteMemberAction, revokeInviteAction, updateMemberRoleAction, removeMemberAction, updateWorkspaceAction } from "@/app/actions/data";
+import {
+  inviteMemberAction,
+  revokeInviteAction,
+  updateMemberRoleAction,
+  removeMemberAction,
+  updateWorkspaceAction,
+  deleteWorkspaceAction,
+} from "@/app/actions/data";
 import { ROLE_LABELS } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Workspace" };
@@ -98,12 +105,6 @@ export default async function WorkspaceDetailPage({
     { value: "viewer", label: ROLE_LABELS.viewer },
   ];
 
-  const inviteRoleOptions = [
-    { value: "admin", label: ROLE_LABELS.admin },
-    { value: "member", label: ROLE_LABELS.member },
-    { value: "viewer", label: ROLE_LABELS.viewer },
-  ];
-
   return (
     <AppShell title={ws.name}>
       <nav aria-label="Breadcrumb" className="mb-6 text-sm text-ink-500">
@@ -116,9 +117,11 @@ export default async function WorkspaceDetailPage({
         title={ws.name}
         subtitle={ws.description || "No description"}
         actions={
-          <Link href={`/workspaces/${ws.id}/edit`} className="btn-ghost">
-            {canManage ? "Edit workspace" : "View details"}
-          </Link>
+          canManage ? (
+            <Link href={`/workspaces/${ws.id}/edit`} className="btn-ghost">
+              Edit workspace
+            </Link>
+          ) : undefined
         }
       />
 
@@ -127,7 +130,7 @@ export default async function WorkspaceDetailPage({
         <section aria-label="Workspace projects" className="lg:col-span-2">
           <div className="mb-4 flex items-center justify-between">
             <h3 className="font-display text-base font-semibold">Projects</h3>
-            {canManage || access.role === "member" ? (
+            {access.role !== "viewer" ? (
               <Link href="/projects/new" className="text-sm text-accent-300 hover:text-accent-400">
                 New project →
               </Link>
@@ -211,7 +214,7 @@ export default async function WorkspaceDetailPage({
                 hidden={{ workspaceId: ws.id }}
                 fields={[
                   { name: "email", label: "Email", type: "email", required: true, placeholder: "teammate@studio.com" },
-                  { name: "role", label: "Role", type: "select", options: inviteRoleOptions, defaultValue: "member" },
+                  { name: "role", label: "Role", type: "select", options: roleOptions, defaultValue: "member" },
                 ]}
                 submitLabel="Create invite"
                 pendingLabel="Creating…"
@@ -230,7 +233,7 @@ export default async function WorkspaceDetailPage({
                     {pendingInvites.map((i) => (
                       <li key={i.id} className="flex items-center justify-between gap-2 rounded-xl border border-base-600 bg-base-900/60 px-3 py-2.5">
                         <div className="min-w-0">
-                          <p className="truncate text-sm text-ink-200">{i.email}</p>
+                          <p className="truncate text-sm text-ink-300">{i.email}</p>
                           <p className="text-xs text-ink-500">{ROLE_LABELS[i.role]}</p>
                         </div>
                         <form action={revokeInviteAction}>
@@ -242,22 +245,6 @@ export default async function WorkspaceDetailPage({
                   </ul>
                 </div>
               ) : null}
-            </section>
-          ) : null}
-
-          {isOwner ? (
-            <section aria-label="Workspace settings" className="panel p-6">
-              <h3 className="mb-4 font-display text-base font-semibold">Workspace settings</h3>
-              <ActionForm
-                action={updateWorkspaceAction}
-                hidden={{ workspaceId: ws.id }}
-                fields={[
-                  { name: "name", label: "Name", type: "text", required: true, defaultValue: ws.name },
-                  { name: "description", label: "Description", type: "textarea", rows: 3, defaultValue: ws.description ?? "" },
-                ]}
-                submitLabel="Save settings"
-                pendingLabel="Saving…"
-              />
             </section>
           ) : null}
 
