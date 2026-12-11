@@ -125,10 +125,8 @@ cp .env.example .env.local
 |---|---|---|---|
 | `NEXT_PUBLIC_SUPABASE_URL` | ✅ | Client + server | Your Supabase project URL |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | ✅ | Client + server | Public anon key (RLS-protected) |
-| `SUPABASE_SERVICE_ROLE_KEY` | optional | **Server only** | Bypasses RLS; only for server-side admin scripts. Never expose to the browser. |
 | `NEXT_PUBLIC_SITE_URL` | recommended | Client + server | Public origin used to build auth email links |
 
-> The service role key must never be prefixed with `NEXT_PUBLIC_` or imported in client components.
 
 ### 4. Install and run
 
@@ -147,13 +145,17 @@ npm run check-env    # verify required env vars are set
 
 ### 5. First admin account
 
-The first registered user becomes the platform admin after running this once in the Supabase SQL Editor:
+After the first account is registered, run this once in the Supabase SQL Editor as the database owner (the function is deliberately not callable by ordinary client sessions):
 
 ```sql
 select public.promote_first_admin();
 ```
 
 (You can also promote any user manually: `update public.profiles set role = 'admin' where id = '<user-uuid>';`)
+
+## Verification
+
+A GitHub Actions workflow runs `npm install`, `npm run typecheck`, and `npm run build` on pushes to the app branch and on pull requests targeting `main`. It uses placeholder public Supabase values for compilation only; it does not connect to a real database.
 
 ## Deployment (Vercel)
 
@@ -176,7 +178,14 @@ select public.promote_first_admin();
 | `activities` | Workspace activity feed |
 | `notifications` | Per-user in-app notifications |
 
-Key RPCs: `create_workspace_with_owner`, `accept_workspace_invite`, `revoke_invite`, `promote_first_admin`, `generate_deadline_notifications`.
+Key RPCs: `create_workspace_with_owner`, `accept_workspace_invite`, `revoke_invite`, `update_task_status`, `notify_task_assignee`, `promote_first_admin`, `generate_deadline_notifications`.
+
+Security notes:
+- Workspace-membership policies use SECURITY DEFINER helpers to avoid recursive RLS evaluation.
+- Invite acceptance checks that the signed-in account email matches the invited email; invite roles cannot grant workspace ownership.
+- Assignees can update task status only. Other task changes require a workspace writer role.
+- SECURITY DEFINER RPCs have explicit EXECUTE grants; admin bootstrap and deadline fan-out are restricted to trusted database/service-role execution.
+- Explicit grants are included for authenticated Data API access because new Supabase projects may not expose newly created public tables by default.
 
 ## Notes and limitations
 
