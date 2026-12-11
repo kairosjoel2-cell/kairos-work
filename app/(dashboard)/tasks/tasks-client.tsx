@@ -87,7 +87,7 @@ export function TasksClient() {
     const order: TaskStatus[] = ["todo", "in_progress", "done"];
     const next = order[(order.indexOf(task.status) + 1) % order.length];
     setTasks((prev) => prev.map((t) => (t.id === task.id ? { ...t, status: next } : t)));
-    const res = await fetch(`/api/tasks/[id]`.replace("[id]", task.id), {
+    const res = await fetch(`/api/tasks/${task.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status: next }),
@@ -149,7 +149,7 @@ export function TasksClient() {
           <select
             className="input w-auto min-w-32"
             value={priorityFilter}
-            onChange((e) => setPriorityFilter(e.target.value as typeof priorityFilter)}
+            onChange={(e) => setPriorityFilter(e.target.value as typeof priorityFilter)}
             aria-label="Filter by priority"
           >
             <option value="all">All priorities</option>
@@ -165,7 +165,7 @@ export function TasksClient() {
           >
             <option value="any">Any assignment</option>
             <option value="assigned">Assigned only</option>
-            option value="unassigned">Unassigned</option>
+            <option value="unassigned">Unassigned</option>
           </select>
         </div>
       </div>
