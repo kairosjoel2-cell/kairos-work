@@ -60,7 +60,7 @@ create table if not exists public.invites (
   id uuid primary key default gen_random_uuid(),
   workspace_id uuid not null references public.workspaces(id) on delete cascade,
   email text not null,
-  role member_role not null default 'member',
+  role member_role not null default 'member' check (role in ('admin','member','viewer')),
   token text not null default encode(gen_random_bytes(24), 'hex'),
   status invite_status not null default 'pending',
   invited_by uuid not null references public.profiles(id) on delete cascade,
@@ -130,26 +130,25 @@ create index if not exists idx_invites_token on public.invites(token);
 -- ── Helper: current user's workspace membership role ────────────────────────
 create or replace function public.my_workspace_role(ws uuid)
 returns member_role
-language sql stable security definer set search_path = public
-as $$
+language sql stable security definer set search_path = ''
+as $
   select wm.role
   from public.workspace_members wm
-  join public.profiles p on p.id = wm.user_id
   where wm.workspace_id = ws and wm.user_id = auth.uid();
-$$;
+$;
 
 create or replace function public.is_platform_admin()
 returns boolean
-language sql stable security definer set search_path = public
-as $$
+language sql stable security definer set search_path = ''
+as $
   select exists (select 1 from public.profiles where id = auth.uid() and role = 'admin');
-$$;
+$;
 
 -- ── Triggers ─────────────────────────────────────────────────────────────────
 create or replace function public.handle_new_user()
 returns trigger
-language plpgsql security definer set search_path = public
-as $$
+language plpgsql security definer set search_path = ''
+as $
 begin
   insert into public.profiles (id, full_name)
   values (new.id, coalesce(new.raw_user_meta_data->>'full_name', ''))
@@ -239,8 +238,9 @@ create policy "profiles_update" on public.profiles for update
 -- workspaces: owner + members read; owner updates; platform admins full.
 drop policy if exists "workspaces_select" on public.workspaces;
 create policy "workspaces_select" on public.workspaces for select
+  to authenticated
   using (owner_id = auth.uid()
-      or exists (select 1 from public.workspace_members wm where wm.workspace_id = id and wm.user_id = auth.uid())
+      or public.my_workspace_role(id) is not null
       or public.is_platform_admin());
 
 drop policy if exists "workspaces_insert" on public.workspaces;
@@ -256,75 +256,81 @@ drop policy if exists "workspaces_delete" on public.workspaces;
 create policy "workspaces_delete" on public.workspaces for delete
   using (owner_id = auth.uid() or public.is_platform_admin());
 
--- workspace_members: members see roster; owner/admin manage.
+-- workspace_members: use SECURITY DEFINER role helper to avoid recursive RLS.
 drop policy if exists "members_select" on public.workspace_members;
 create policy "members_select" on public.workspace_members for select
+  to authenticated
   using (user_id = auth.uid()
-      or exists (select 1 from public.workspace_members wm where wm.workspace_id = workspace_id and wm.user_id = auth.uid())
+      or public.my_workspace_role(workspace_id) is not null
       or public.is_platform_admin());
 
 drop policy if exists "members_insert" on public.workspace_members;
 create policy "members_insert" on public.workspace_members for insert
+  to authenticated
   with check (
-    exists (select 1 from public.workspace_members wm
-            where wm.workspace_id = workspace_id and wm.user_id = auth.uid()
-            and wm.role in ('owner','admin'))
+    public.my_workspace_role(workspace_id) in ('owner','admin')
     or public.is_platform_admin()
   );
 
 drop policy if exists "members_update" on public.workspace_members;
 create policy "members_update" on public.workspace_members for update
+  to authenticated
   using (
-    exists (select 1 from public.workspace_members wm
-            where wm.workspace_id = workspace_id and wm.user_id = auth.uid()
-            and wm.role = 'owner')
+    public.my_workspace_role(workspace_id) = 'owner'
     or public.is_platform_admin()
+  )
+  with check (
+    (public.my_workspace_role(workspace_id) = 'owner' or public.is_platform_admin())
+    and (user_id <> auth.uid() or role = 'owner')
+    and (role <> 'owner' or user_id = auth.uid())
   );
 
 drop policy if exists "members_delete" on public.workspace_members;
 create policy "members_delete" on public.workspace_members for delete
+  to authenticated
   using (
-    user_id = auth.uid()
-    or exists (select 1 from public.workspace_members wm
-               where wm.workspace_id = workspace_id and wm.user_id = auth.uid()
-               and wm.role in ('owner','admin'))
-    or public.is_platform_admin()
+    role <> 'owner'
+    and (
+      user_id = auth.uid()
+      or public.my_workspace_role(workspace_id) in ('owner','admin')
+      or public.is_platform_admin()
+    )
   );
 
--- invites: workspace admins manage; platform admins see all.
+-- invites: role helper avoids membership-policy recursion.
 drop policy if exists "invites_select" on public.invites;
 create policy "invites_select" on public.invites for select
+  to authenticated
   using (
-    exists (select 1 from public.workspace_members wm
-            where wm.workspace_id = workspace_id and wm.user_id = auth.uid()
-            and wm.role in ('owner','admin'))
+    public.my_workspace_role(workspace_id) in ('owner','admin')
     or public.is_platform_admin()
   );
 
 drop policy if exists "invites_insert" on public.invites;
 create policy "invites_insert" on public.invites for insert
+  to authenticated
   with check (
-    exists (select 1 from public.workspace_members wm
-            where wm.workspace_id = workspace_id and wm.user_id = auth.uid()
-            and wm.role in ('owner','admin'))
+    public.my_workspace_role(workspace_id) in ('owner','admin')
     or public.is_platform_admin()
   );
 
 drop policy if exists "invites_update" on public.invites;
 create policy "invites_update" on public.invites for update
+  to authenticated
   using (
-    exists (select 1 from public.workspace_members wm
-            where wm.workspace_id = workspace_id and wm.user_id = auth.uid()
-            and wm.role in ('owner','admin'))
+    public.my_workspace_role(workspace_id) in ('owner','admin')
+    or public.is_platform_admin()
+  )
+  with check (
+    public.my_workspace_role(workspace_id) in ('owner','admin')
     or public.is_platform_admin()
   );
 
 drop policy if exists "invites_delete" on public.invites;
 create policy "invites_delete" on public.invites for delete
+  to authenticated
   using (
-    exists (select 1 from public.workspace_members wm
-            where wm.workspace_id = workspace_id and wm.user_id = auth.uid()
-            and wm.role in ('owner','admin'))
+    public.my_workspace_role(workspace_id) in ('owner','admin')
     or public.is_platform_admin()
   );
 
@@ -363,19 +369,14 @@ create policy "tasks_insert" on public.tasks for insert
 
 drop policy if exists "tasks_update" on public.tasks;
 create policy "tasks_update" on public.tasks for update
+  to authenticated
   using (
     exists (select 1 from public.projects pr where pr.id = project_id
             and public.my_workspace_role(pr.workspace_id) in ('owner','admin','member'))
-    or (assignee_id = auth.uid() and exists (
-          select 1 from public.projects pr where pr.id = project_id
-          and public.my_workspace_role(pr.workspace_id) is not null))
   )
   with check (
     exists (select 1 from public.projects pr where pr.id = project_id
             and public.my_workspace_role(pr.workspace_id) in ('owner','admin','member'))
-    or (assignee_id = auth.uid() and exists (
-          select 1 from public.projects pr where pr.id = project_id
-          and public.my_workspace_role(pr.workspace_id) is not null))
   );
 
 drop policy if exists "tasks_delete" on public.tasks;
@@ -410,3 +411,18 @@ create policy "notifications_update" on public.notifications for update
 drop policy if exists "notifications_delete" on public.notifications;
 create policy "notifications_delete" on public.notifications for delete
   using (user_id = auth.uid());
+
+
+-- Explicit Data API grants: Supabase no longer assumes new public tables are exposed.
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on
+  public.profiles, public.workspaces, public.workspace_members, public.invites,
+  public.projects, public.tasks, public.activities, public.notifications
+to authenticated;
+
+-- Authorization helpers are callable only by signed-in users; no anonymous probing.
+revoke all on function public.my_workspace_role(uuid) from public, anon;
+revoke all on function public.is_platform_admin() from public, anon;
+grant execute on function public.my_workspace_role(uuid) to authenticated;
+grant execute on function public.is_platform_admin() to authenticated;
+revoke all on function public.handle_new_user() from public, anon, authenticated;
