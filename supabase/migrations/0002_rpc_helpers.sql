@@ -1,0 +1,156 @@
+-- ═══════════════════════════════════════════════════════════════════════════
+-- KAIROS Workspace — RPC helpers
+-- Atomic, race-free operations that client code calls via supabase.rpc().
+-- ═══════════════════════════════════════════════════════════════════════════
+
+-- ── Create workspace + insert creator as owner in one atomic step ──────────
+create or replace function public.create_workspace_with_owner(p_name text, p_description text default null)
+returns uuid
+language plpgsql security definer set search_path = public
+as $$
+declare
+  v_user uuid := auth.uid();
+  v_ws uuid;
+begin
+  if v_user is null then
+    raise exception 'not_authenticated';
+  end if;
+  if p_name is null or btrim(p_name) = '' or char_length(btrim(p_name)) > 80 then
+    raise exception 'invalid_workspace_name';
+  end if;
+
+  insert into public.workspaces (name, description, owner_id)
+  values (btrim(p_name), p_description, v_user)
+  returning id into v_ws;
+
+  insert into public.workspace_members (workspace_id, user_id, role)
+  values (v_ws, v_user, 'owner')
+  on conflict (workspace_id, user_id) do nothing;
+
+  insert into public.activities (workspace_id, actor_id, action, entity_type, entity_id)
+  values (v_ws, v_user, 'created the workspace', 'workspace', v_ws);
+
+  return v_ws;
+end;
+$$;
+
+-- ── Accept an invite by token: idempotent, inserts membership if absent ────
+create or replace function public.accept_workspace_invite(p_token text)
+returns uuid
+language plpgsql security definer set search_path = public
+as $$
+declare
+  v_user uuid := auth.uid();
+  v_inv record;
+  v_ws uuid;
+begin
+  if v_user is null then
+    raise exception 'not_authenticated';
+  end if;
+
+  select * into v_inv
+  from public.invites
+  where token = p_token and status = 'pending'
+  for update;
+
+  if not found then
+    raise exception 'invite_not_found_or_used';
+  end if;
+
+  insert into public.workspace_members (workspace_id, user_id, role)
+  values (v_inv.workspace_id, v_user, v_inv.role)
+  on conflict (workspace_id, user_id) do update set role = excluded.role;
+
+  update public.invites set status = 'accepted' where id = v_inv.id returning workspace_id into v_ws;
+
+  insert into public.activities (workspace_id, actor_id, action, entity_type, entity_id)
+  values (v_ws, v_user, 'joined the workspace', 'workspace', v_ws);
+
+  return v_ws;
+end;
+$$;
+
+-- ── Revoke a pending invite (owner/admin only, enforced here) ───────────────
+create or replace function public.revoke_invite(p_invite_id uuid)
+returns void
+language plpgsql security definer set search_path = public
+as $$
+declare
+  v_user uuid := auth.uid();
+  v_inv record;
+begin
+  if v_user is null then
+    raise exception 'not_authenticated';
+  end if;
+
+  select * into v_inv from public.invites where id = p_invite_id;
+  if not found then
+    raise exception 'invite_not_found';
+  end if;
+
+  if not exists (
+    select 1 from public.workspace_members
+    where workspace_id = v_inv.workspace_id and user_id = v_user and role in ('owner','admin')
+  ) then
+    raise exception 'insufficient_permission';
+  end if;
+
+  delete from public.invites where id = p_invite_id and status = 'pending';
+end;
+$$;
+
+-- ── Platform bootstrap: promote the first ever user to platform admin ──────
+-- Run once after the first registration if you want an admin without SQL.
+create or replace function public.promote_first_admin()
+returns void
+language plpgsql security definer set search_path = public
+as $$
+declare
+  v_count int;
+begin
+  select count(*) into v_count from public.profiles where role = 'admin';
+  if v_count = 0 then
+    update public.profiles
+    set role = 'admin'
+    where id = (
+      select p.id from public.profiles p
+      join auth.users u on u.id = p.id
+      order by u.created_at asc
+      limit 1
+    );
+  end if;
+end;
+$$;
+
+-- ── Deadline reminder fan-out (server cron / admin trigger) ─────────────────
+-- Creates a notification for each assignee whose task is due within 24h
+-- and who has not already been reminded for that task.
+create or replace function public.generate_deadline_notifications()
+returns int
+language plpgsql security definer set search_path = public
+as $$
+declare
+  v_inserted int := 0;
+begin
+  with due_tasks as (
+    select t.id, t.title, t.assignee_id
+    from public.tasks t
+    where t.assignee_id is not null
+      and t.status <> 'done'
+      and t.due_date is not null
+      and t.due_date between current_date and current_date + 1
+      and not exists (
+        select 1 from public.notifications n
+        where n.user_id = t.assignee_id
+          and n.link = '/tasks?highlight=' || t.id::text
+          and n.created_at > now() - interval '20 hours'
+      )
+  )
+  insert into public.notifications (user_id, title, body, link)
+  select assignee_id, 'Task due soon', '“' || title || '” is due within the next 24 hours.', '/tasks?highlight=' || id::text
+  from due_tasks;
+
+  get diagnostics v_inserted = row_count;
+  return v_inserted;
+end;
+$$;
