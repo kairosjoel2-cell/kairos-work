@@ -1,7 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { projectSchema, formatZodError } from "@/lib/validations";
-import { slugify } from "@/lib/utils";
 
 export async function GET(request: NextRequest) {
   try {
@@ -37,7 +36,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: formatZodError(parsed.error) }, { status: 400 });
     }
 
-    // Resolve target workspace and verify membership server-side
     const workspaceId = typeof body?.workspaceId === "string" ? body.workspaceId : "";
     const { data: membership } = await supabase
       .from("workspace_members")
