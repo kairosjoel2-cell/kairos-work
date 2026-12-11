@@ -1,5 +1,6 @@
 "use server";
 
+import { randomBytes } from "crypto";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
@@ -142,26 +143,21 @@ export async function inviteMemberAction(
 
   const supabase = createClient();
 
-  const { data: existingInvite } = await supabase
-    .from("invites")
-    .select("id, status")
-    .eq("workspace_id", parsed.data.workspaceId)
-    .eq("email", parsed.data.email)
-    .maybeSingle();
-
-  if (existingInvite && existingInvite.status === "pending") {
-    return { ok: false, error: "An invite for this email is already pending." };
-  }
-
+  // Upsert handles re-invites: a revoked/stale row is refreshed with a new
+  // token and role instead of failing on the (workspace_id, email) unique key.
   const { data: invite, error } = await supabase
     .from("invites")
-    .insert({
-      workspace_id: parsed.data.workspaceId,
-      email: parsed.data.email,
-      role: parsed.data.role,
-      invited_by: actor,
-      status: "pending",
-    })
+    .upsert(
+      {
+        workspace_id: parsed.data.workspaceId,
+        email: parsed.data.email,
+        role: parsed.data.role,
+        invited_by: actor,
+        status: "pending",
+        token: randomBytes(24).toString("hex"),
+      },
+      { onConflict: "workspace_id,email" }
+    )
     .select("token")
     .single();
 
