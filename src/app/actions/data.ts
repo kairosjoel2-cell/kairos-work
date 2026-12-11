@@ -403,11 +403,14 @@ export async function createTaskAction(
 export async function updateTaskStatusAction(formData: FormData): Promise<void> {
   const taskId = String(formData.get("taskId") ?? "");
   const status = String(formData.get("status") ?? "todo") as TaskStatus;
-  if (!taskId) return;
+  if (!taskId || !["todo", "in_progress", "review", "done"].includes(status)) return;
 
   const supabase = createClient();
-  // RLS restricts this update to writer roles or the assignee.
-  const { error } = await supabase.from("tasks").update({ status }).eq("id", taskId);
+  // The RPC changes only status and verifies writer/assignee permissions in SQL.
+  const { error } = await supabase.rpc("update_task_status", {
+    p_task_id: taskId,
+    p_status: status,
+  });
   if (error) return;
 
   revalidatePath("/tasks");
